@@ -428,6 +428,12 @@ std::unique_ptr<RenderShader> CreateBuiltinShader(RenderDevice* device, const vo
     return device->createShader(dxil, dxil_size, entry, format);
   if (format == RenderShaderFormat::SPIRV)
     return device->createShader(spirv, spirv_size, entry, format);
+#if defined(__SWITCH__)
+  // The Switch build's SPIR-V slot holds the deko3d blob made from it
+  // (scripts/gen-deko3d-shaders.py).
+  if (format == RenderShaderFormat::DEKO3D)
+    return device->createShader(spirv, spirv_size, entry, format);
+#endif
   return nullptr;
 }
 

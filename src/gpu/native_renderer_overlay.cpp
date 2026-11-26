@@ -199,7 +199,12 @@ bool PlumeImmediateDrawer::EnsureResources() {
                                           shader_format);
   } else
 #endif
-      if (shader_format == RenderShaderFormat::SPIRV) {
+      if (shader_format == RenderShaderFormat::SPIRV
+#if defined(__SWITCH__)
+          // The deko3d blob, in the SPIR-V slot (scripts/gen-deko3d-shaders.py).
+          || shader_format == RenderShaderFormat::DEKO3D
+#endif
+      ) {
     vertex_shader_ = device_->createShader(imguiVertBlobSPIRV, sizeof(imguiVertBlobSPIRV),
                                            "VSMain", shader_format);
     pixel_shader_ = device_->createShader(imguiFragBlobSPIRV, sizeof(imguiFragBlobSPIRV), "PSMain",

@@ -30,7 +30,9 @@
 #include <rex/runtime.h>
 #include <rex/system/kernel_state.h>
 #include <rex/ui/keybinds.h>
+#if !REX_PLATFORM_SWITCH
 #include <rexglue_guide/guide.h>
+#endif
 
 // Touch controls only make sense where there is a touch screen and no
 // keyboard, so they default on for Android and off elsewhere. They stay
@@ -316,7 +318,13 @@ bool TouchInputDriver::IsEnabled() const {
 // The overlays' gate, except the Guide's: it covers the screen with a window
 // that captures the mouse, but is driven like a controller, and reads this
 // pad through the title's XamInputGetState like any other.
-bool TouchInputDriver::AcceptsInput() const { return is_active() || rexglue_guide::IsOpen(); }
+bool TouchInputDriver::AcceptsInput() const {
+#if REX_PLATFORM_SWITCH
+  return is_active();
+#else
+  return is_active() || rexglue_guide::IsOpen();
+#endif
+}
 
 void TouchInputDriver::PublishFastForward() {
   bool held = false;

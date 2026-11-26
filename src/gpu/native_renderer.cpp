@@ -19,6 +19,10 @@
 #include "android_gpu_driver.h"
 #endif
 
+#if defined(__SWITCH__)
+#include <switch.h>
+#endif
+
 namespace nocturne {
 
 namespace {
@@ -120,6 +124,10 @@ void InitNativeRenderer(rex::ui::Window* window) {
     }
     SDL_free(windows);
   }
+#elif defined(__SWITCH__)
+  // Plume's deko3d swap chain takes the NWindow. The SDK's Switch window is
+  // the default one, fullscreen, and has no other handle to give.
+  void* handle = window ? static_cast<void*>(nwindowGetDefault()) : nullptr;
 #else
   void* handle = window ? window->GetNativeWindowHandle() : nullptr;
 #endif

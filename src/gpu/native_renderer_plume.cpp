@@ -49,8 +49,12 @@ namespace plume {
 #ifdef _WIN32
 extern std::unique_ptr<RenderInterface> CreateD3D12Interface();
 #endif
+#if defined(__SWITCH__)
+extern std::unique_ptr<RenderInterface> CreateDeko3DInterface();
+#else
 extern std::unique_ptr<RenderInterface> CreateVulkanInterface();
 extern void SetVulkanGetInstanceProcAddr(void* getInstanceProcAddr);
+#endif
 }  // namespace plume
 
 namespace nocturne {
@@ -64,7 +68,8 @@ using namespace plume;
 // On Android it is the other way round: Adreno's surfaces do not list
 // B8G8R8A8_UNORM at all, and Plume reacts by silently creating the swap chain
 // with VK_FORMAT_UNDEFINED, which presents a black screen.
-#if defined(__ANDROID__)
+// The Switch's swap chain images are RGBA8 as well (nvnflinger composes them).
+#if defined(__ANDROID__) || defined(__SWITCH__)
 constexpr RenderFormat kSwapChainFormat = RenderFormat::R8G8B8A8_UNORM;
 #else
 constexpr RenderFormat kSwapChainFormat = RenderFormat::B8G8R8A8_UNORM;
@@ -565,6 +570,9 @@ bool InitPlumeBackend(void* window_handle, void* window_view) {
       g_backend.api_name = "Vulkan";
     }
   }
+#elif defined(__SWITCH__)
+  g_backend.render_interface = CreateDeko3DInterface();
+  g_backend.api_name = "deko3d";
 #else
   g_backend.render_interface = CreateVulkanInterface();
   g_backend.api_name = "Vulkan";

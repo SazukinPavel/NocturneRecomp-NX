@@ -14,6 +14,13 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(generated/rexglue.cmake)
 
+# Nintendo Switch: set by the devkitA64 toolchain file (see docs/switch.md).
+# Plume runs on deko3d there, from ext/nx, and the shaders get a deko3d step.
+set(NOCTURNE_SWITCH OFF)
+if(REXGLUE_PLATFORM_SWITCH)
+    set(NOCTURNE_SWITCH ON)
+endif()
+
 # Plume, the RHI the native renderer is built on (see src/gpu/native_renderer.h).
 # It is a low level interface over D3D12, Vulkan and Metal that does no shader
 # compilation of its own, which is what makes it the right fit here: the guest's
@@ -29,10 +36,14 @@ endif()
 # handles, which Window::GetNativeWindowHandle() does not represent. Android has
 # native VK_KHR_android_surface support, and Apple must keep Plume's own
 # {window, view} RenderWindow (fed to vkCreateMetalSurfaceEXT), so neither gets it.
-if(UNIX AND NOT APPLE AND NOT ANDROID)
+if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT NOCTURNE_SWITCH)
     set(PLUME_SDL3_VULKAN_ENABLED ON CACHE BOOL "Enable SDL3 Vulkan integration" FORCE)
 endif()
-add_subdirectory("${NOCTURNE_PLUME_DIR}" "${CMAKE_BINARY_DIR}/plume" EXCLUDE_FROM_ALL)
+if(NOCTURNE_SWITCH)
+    add_subdirectory("${CMAKE_SOURCE_DIR}/ext/nx/plume-deko3d" "${CMAKE_BINARY_DIR}/plume" EXCLUDE_FROM_ALL)
+else()
+    add_subdirectory("${NOCTURNE_PLUME_DIR}" "${CMAKE_BINARY_DIR}/plume" EXCLUDE_FROM_ALL)
+endif()
 
 # Plume's D3D12 backend returns D3D12_HEAP_TYPE_GPU_UPLOAD from its heap type
 # mapping without guarding it, so it only builds against a Windows SDK new
@@ -71,10 +82,46 @@ if(DEFINED ENV{NOCTURNE_DXC_SOURCE_DIR} AND NOT FETCHCONTENT_SOURCE_DIR_PLUME_DX
     set(FETCHCONTENT_SOURCE_DIR_PLUME_DXC "$ENV{NOCTURNE_DXC_SOURCE_DIR}")
 endif()
 include(${NOCTURNE_PLUME_DIR}/examples/cmake/PlumeShaders.cmake)
-plume_shaders_init()
+if(NOCTURNE_SWITCH)
+    # Only DXC, a host tool: the deko3d step is scripts/gen-deko3d-shaders.py,
+    # and Plume's file-to-C helper would be built for the console.
+    plume_fetch_dxc()
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/shaders")
+    # The renderer's own shaders as deko3d blobs, under the SPIR-V names the
+    # renderer includes (shaders/<name>.hlsl.spirv.h): these replace Plume's
+    # helpers of the same names for the calls further down.
+    function(_nocturne_deko3d_shader TARGET_NAME SHADER_SOURCE STAGE OUTPUT_NAME ENTRY_POINT)
+        set(_out_c "${CMAKE_BINARY_DIR}/shaders/${OUTPUT_NAME}.hlsl.spirv.c")
+        set(_out_h "${CMAKE_BINARY_DIR}/shaders/${OUTPUT_NAME}.hlsl.spirv.h")
+        set(_env "")
+        if(PLUME_DXC_LIB_DIR)
+            set(_env "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${PLUME_DXC_LIB_DIR}")
+        endif()
+        add_custom_command(
+            OUTPUT "${_out_c}" "${_out_h}"
+            COMMAND ${_env} ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/gen-deko3d-shaders.py"
+                --dxc "${PLUME_DXC_EXECUTABLE}" --hlsl "${SHADER_SOURCE}" --entry "${ENTRY_POINT}"
+                --stage ${STAGE} --name "${OUTPUT_NAME}" --out-dir "${CMAKE_BINARY_DIR}/shaders"
+            DEPENDS "${SHADER_SOURCE}" "${CMAKE_SOURCE_DIR}/scripts/gen-deko3d-shaders.py"
+                "${CMAKE_SOURCE_DIR}/scripts/deko3d_glsl.py"
+            COMMENT "Building ${OUTPUT_NAME} for deko3d"
+            VERBATIM)
+        target_sources(${TARGET_NAME} PRIVATE "${_out_c}")
+        target_include_directories(${TARGET_NAME} PRIVATE "${CMAKE_BINARY_DIR}")
+    endfunction()
+    function(plume_compile_vertex_shader TARGET_NAME SHADER_SOURCE OUTPUT_NAME ENTRY_POINT)
+        _nocturne_deko3d_shader(${TARGET_NAME} "${SHADER_SOURCE}" vert ${OUTPUT_NAME} ${ENTRY_POINT})
+    endfunction()
+    function(plume_compile_pixel_shader TARGET_NAME SHADER_SOURCE OUTPUT_NAME ENTRY_POINT)
+        _nocturne_deko3d_shader(${TARGET_NAME} "${SHADER_SOURCE}" frag ${OUTPUT_NAME} ${ENTRY_POINT})
+    endfunction()
+else()
+    plume_shaders_init()
+endif()
 
 # DXIL is Windows-only; SPIR-V is built everywhere, since Plume reaches Vulkan
-# on every platform.
+# on every platform. The Switch's deko3d blobs are made from the SPIR-V and
+# take its place (scripts/gen-deko3d-shaders.py).
 if(WIN32)
     set(NOCTURNE_SHADER_FORMATS "dxil,spirv")
 else()
@@ -457,6 +504,9 @@ elseif(ANDROID)
     # dlsym(RTLD_DEFAULT) skips local libraries, hiding the mod API from mods.
     # DF_1_GLOBAL makes the linker treat it as RTLD_GLOBAL.
     target_link_options(nocturnerecomp PRIVATE "LINKER:-z,global")
+elseif(NOCTURNE_SWITCH)
+    # One static ELF, packaged as nocturnerecomp.nro below.
+    add_executable(nocturnerecomp ${NOCTURNERECOMP_SOURCES})
 else()
     add_executable(nocturnerecomp ${NOCTURNERECOMP_SOURCES})
     # ELF executables do not export their own symbols, so without ENABLE_EXPORTS
@@ -472,8 +522,10 @@ rexglue_setup_target(nocturnerecomp)
 
 # RexLiveless Guide: Xbox LIVE replacement (sign-in, friends, leaderboards).
 # Its sources compile into the executable, after rexglue_setup_target.
-include(${CMAKE_SOURCE_DIR}/ext/RexLiveless/CMakeLists.txt)
-rexglue_guide_attach(nocturnerecomp)
+if(NOT NOCTURNE_SWITCH)
+    include(${CMAKE_SOURCE_DIR}/ext/RexLiveless/CMakeLists.txt)
+    rexglue_guide_attach(nocturnerecomp)
+endif()
 if(NOCTURNE_EMBED_GUEST_IMAGE)
     target_compile_definitions(nocturnerecomp PRIVATE NOCTURNE_EMBED_GUEST_IMAGE=1)
 endif()

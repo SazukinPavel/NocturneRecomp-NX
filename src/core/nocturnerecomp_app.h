@@ -32,7 +32,10 @@
 #include <rex/ui/presenter.h>
 #include <rex/ui/ui_text.h>
 #include <rex/ui/window.h>
+// The Guide (RexLiveless) is network code; the Switch build leaves it out.
+#if !REX_PLATFORM_SWITCH
 #include <rexglue_guide/guide.h>
+#endif
 
 #ifdef _WIN32
 #include <Windows.h>
@@ -492,6 +495,7 @@ class NocturnerecompApp : public rex::ReXApp {
     // Last, so the Guide draws over the other overlays. It takes over the
     // sign-in, friends and stats imports; the launcher's start screen has to
     // be gone before its sign-in screen shows.
+#if !REX_PLATFORM_SWITCH
     rexglue_guide::AddCredit("birabittoh", "NocturneRecomp");
     rexglue_guide::Install(this, drawer, {
         .title_name = "Castlevania: Symphony of the Night",
@@ -503,6 +507,7 @@ class NocturnerecompApp : public rex::ReXApp {
         // The renderer is native, so the SDK's GPU plugin choice is moot.
         .show_setting = [](std::string_view name) { return name != "gpu_plugin"; },
     });
+#endif
   }
 
   // Replace the SDK's default pixel font with a serif face that fits the
@@ -519,7 +524,9 @@ class NocturnerecompApp : public rex::ReXApp {
   void OnConfigureFonts(ImFontAtlas* atlas) override {
     atlas->AddFontDefault();
     // The Guide's own faces. Without them its message boxes have no font.
+#if !REX_PLATFORM_SWITCH
     rexglue_guide::ConfigureFonts(atlas);
+#endif
 
     ImFontConfig cfg;
     cfg.FontDataOwnedByAtlas = false;
@@ -616,7 +623,9 @@ class NocturnerecompApp : public rex::ReXApp {
   }
 
   void OnShutdown() override {
+#if !REX_PLATFORM_SWITCH
     rexglue_guide::Shutdown();
+#endif
     // Tear the host renderer down before the window goes away.
     nocturne::ShutdownPlumeBackend();
 #if REX_PLATFORM_ANDROID
