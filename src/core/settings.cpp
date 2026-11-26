@@ -173,8 +173,10 @@ constexpr std::array kGameDefaults = {
     DefaultValue{"keybind_dpad_right", "D"},
     DefaultValue{"bind_fast_forward", "Tab"},
     DefaultValue{"bind_fast_forward_gamepad", "LThumb"},
+#if !REX_PLATFORM_SWITCH
     DefaultValue{"remap_start", "back"},
     DefaultValue{"remap_back", "start"},
+#endif
     DefaultValue{"remap_left_trigger", "left_trigger"},
     DefaultValue{"gpu_allow_invalid_fetch_constants", "true"},
     DefaultValue{"game_data_root", "assets"},
@@ -188,11 +190,10 @@ constexpr std::array kGameDefaults = {
                  "download/catalog.json"},
     DefaultValue{"mnk_mode", "true"},
     DefaultValue{"mnk_capture_mouse", "false"},
-#if REX_PLATFORM_SWITCH
-    // Face buttons by position, as the game was laid out for the Xbox pad (and
-    // the PlayStation before it): the bottom button jumps, the left attacks.
-    DefaultValue{"input_xbox_layout", "true"},
-#endif
+// The Switch keeps the SDK's defaults: + is Start and - is Back, and the face
+// buttons go by letter, so A accepts and B goes back in every menu as in other
+// Switch games. Jump and attack can be moved in the game's own button
+// configuration.
 };
 
 // cvars persisted to the friendly settings.toml by the Basic section.
