@@ -373,6 +373,10 @@ class IntroDialog final : public rex::ui::ImGuiDialog {
     }
     // Without it ImGui zeroes every gamepad key each frame.
     io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+    // And without this it ignores them for navigation. The SDK's gamepad UI
+    // controller clears it while it thinks the game owns the pad (the Switch
+    // build has one from the start), which left this screen deaf to the pad.
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
     auto axis = [&](SDL_GamepadAxis a) { return SDL_GetGamepadAxis(pad_, a) / 32767.0f; };
     const float lx = axis(SDL_GAMEPAD_AXIS_LEFTX);
     const float ly = axis(SDL_GAMEPAD_AXIS_LEFTY);

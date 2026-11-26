@@ -192,6 +192,10 @@ constexpr std::array kGameDefaults = {
                  "download/catalog.json"},
     DefaultValue{"mnk_mode", "true"},
     DefaultValue{"mnk_capture_mouse", "false"},
+#if REX_PLATFORM_SWITCH
+    // The start screen on every launch: it is where the language is picked.
+    DefaultValue{"show_start_screen", "true"},
+#endif
 // The Switch keeps the SDK's defaults: + is Start and - is Back, and the face
 // buttons go by letter everywhere, so the button a prompt shows is the one to
 // press, and A accepts and B goes back as in every Switch game. (Switching to
