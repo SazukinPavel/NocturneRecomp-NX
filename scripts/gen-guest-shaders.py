@@ -552,6 +552,11 @@ def main():
         os.environ[variable] = args.dxc_lib_dir + os.pathsep + \
             os.environ.get(variable, "")
     dxc_command = [os.path.normpath(os.path.abspath(args.dxc))]
+    if args.deko3d:
+        # plume_deko3d's device has D3D's clip space (upper-left origin), so the
+        # vertex shaders are compiled without Vulkan's y flip.
+        import shader_build
+        shader_build.SPIRV_INVERT_Y = False
 
     shaders, skipped = load_shaders(args.media)
     entries = translate(shaders, os.path.join(args.out, "hlsl"), skipped)

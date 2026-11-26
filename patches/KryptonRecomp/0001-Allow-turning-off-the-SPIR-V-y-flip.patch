@@ -1,0 +1,24 @@
+diff --git a/shader_build.py b/shader_build.py
+index b743b19..f8f0174 100644
+--- a/shader_build.py
++++ b/shader_build.py
+@@ -26,6 +26,10 @@ SPIRV_OPTS = ["-spirv", "-fspv-target-env=vulkan1.0", "-fvk-use-dx-layout"]
+ # recovered from the compiled blob.
+ STRIP_OPTS = ["-Qstrip_reflect", "-Qstrip_debug"]
+ 
++# Vulkan's flip of vertex shader output. A target whose clip space already has
++# D3D's convention (the Switch's deko3d with an upper-left origin) turns it off.
++SPIRV_INVERT_Y = True
++
+ 
+ def write_if_different(path, data):
+     """Avoid touching an unchanged file, so DXC can be skipped on rebuild."""
+@@ -86,7 +90,7 @@ def compile_one(dxc_command, entry, fmt, out_dir):
+     options = list(DXIL_OPTS if fmt == "dxil" else SPIRV_OPTS)
+     if fmt == "dxil":
+         options += STRIP_OPTS
+-    if fmt == "spirv" and entry.kind == "vs":
++    if fmt == "spirv" and entry.kind == "vs" and SPIRV_INVERT_Y:
+         options.append("-fvk-invert-y")
+ 
+     command = list(dxc_command) + options + [

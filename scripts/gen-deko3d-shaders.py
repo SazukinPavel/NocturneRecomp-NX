@@ -72,9 +72,8 @@ def main():
                '-I', os.path.dirname(os.path.abspath(a.hlsl))]
         for inc in a.include:
             cmd += ['-I', inc]
-        if a.stage == 'vert':
-            # As Plume's helper: the D3D clip space convention, flipped for the target.
-            cmd.append('-fvk-invert-y')
+        # No -fvk-invert-y, unlike Plume's helper: plume_deko3d's device has the
+        # upper-left origin, D3D's clip space, which the HLSL is written for.
         run(cmd)
         with open(spv, 'rb') as f:
             spirv = f.read()
