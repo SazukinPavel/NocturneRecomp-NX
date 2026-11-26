@@ -169,7 +169,9 @@ def extract(path):
     out.append("")
     for i in range((u32(res) - 4) // 16):
         name, address, size = struct.unpack_from(">8sII", raw, res + 4 + 16 * i)
-        out.append(f"resource {name.rstrip(b'\0').decode()} 0x{address:08X} 0x{size:X}")
+        # Outside the f-string: Python before 3.12 allows no backslash in one.
+        label = name.rstrip(b"\0").decode()
+        out.append(f"resource {label} 0x{address:08X} 0x{size:X}")
     for key, value in sorted(opt.items()):
         if key in BUILT or key in DROPPED or key & 0xFF in (0, 1):
             continue
