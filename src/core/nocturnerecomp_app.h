@@ -295,6 +295,12 @@ class NocturnerecompApp : public rex::ReXApp {
     if (nocturne::RequestIntroQuit())
       return false;
     ArmAndroidExitWatchdog();
+#if REX_PLATFORM_SWITCH
+    // The SDK ends the process right after, closing the system services (the
+    // display's among them) while the guest thread may be presenting: deko3d
+    // then aborts and the console reports the software as crashed.
+    nocturne::PlumeStopPresenting();
+#endif
     return true;
   }
 

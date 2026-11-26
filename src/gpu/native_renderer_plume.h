@@ -68,4 +68,10 @@ void PlumeNotifyResize(uint32_t pixel_width, uint32_t pixel_height);
 // away.
 void ShutdownPlumeBackend();
 
+// Stops presenting for good and returns once no present is in flight. For a
+// process about to exit without tearing the renderer down (the Switch closes
+// its system services, the display among them, while the guest thread may
+// still be inside a present).
+void PlumeStopPresenting();
+
 }  // namespace nocturne

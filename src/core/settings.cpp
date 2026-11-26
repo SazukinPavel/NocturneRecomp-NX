@@ -35,6 +35,8 @@
 #include <rex/input/input_system.h>
 #include <rex/logging/macros.h>
 #include <rex/platform.h>
+
+#include "gpu/native_renderer_plume.h"
 #include <rex/platform/process.h>
 #include <rex/runtime.h>
 #include <rex/system/auto_updater.h>
@@ -1515,6 +1517,11 @@ bool QuitNow() {
   if (!g_window)
     return false;
   rex::ui::Window* window = g_window;
+#if REX_PLATFORM_SWITCH
+  // See OnWindowCloseRequested: the process ends with the display's service
+  // closed under a present otherwise.
+  PlumeStopPresenting();
+#endif
   window->app_context().CallInUIThread([window] { window->RequestClose(); });
   return true;
 }

@@ -5,12 +5,15 @@
 #include "native_renderer_texture.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include <fmt/format.h>
 #include <rex/cvar.h>
 #include <rex/graphics/pipeline/texture/replacement.h>
 #include <rex/logging.h>
@@ -391,6 +394,16 @@ Staging AcquireStaging(RenderDevice* device, uint64_t bytes) {
 }
 
 bool g_format_reported[64] = {};
+
+// Where the mirror's time goes, logged every 600 frames: the bytes hashed to
+// find changes, and the textures refreshed (by format) with their bytes.
+struct MirrorStats {
+  uint64_t lookups = 0, hashed_bytes = 0, refreshes = 0, refresh_bytes = 0;
+  uint64_t refreshes_by_format[64] = {};
+  std::chrono::steady_clock::duration time{};
+};
+MirrorStats g_stats;
+uint64_t g_stats_frames = 0;
 uint64_t g_uploads = 0;
 uint64_t g_refreshes = 0;
 
@@ -619,8 +632,20 @@ bool ReadTextureFetch(const uint8_t* base, uint32_t address, TextureFetch& out) 
 namespace {
 
 // MirrorTexture, returning the cache entry: null, or one holding a texture.
+MirroredTexture* MirrorEntryImpl(RenderCommandList* commands, uint8_t* base,
+                                 const TextureFetch& fetch);
+
 MirroredTexture* MirrorEntry(RenderCommandList* commands, uint8_t* base,
                              const TextureFetch& fetch) {
+  const auto start = std::chrono::steady_clock::now();
+  MirroredTexture* entry = MirrorEntryImpl(commands, base, fetch);
+  g_stats.time += std::chrono::steady_clock::now() - start;
+  ++g_stats.lookups;
+  return entry;
+}
+
+MirroredTexture* MirrorEntryImpl(RenderCommandList* commands, uint8_t* base,
+                                 const TextureFetch& fetch) {
   FormatInfo info;
   if (!MapTextureFormat(fetch.format, info)) {
     if (!g_format_reported[fetch.format]) {
@@ -669,6 +694,7 @@ MirroredTexture* MirrorEntry(RenderCommandList* commands, uint8_t* base,
   }
 
   const uint64_t hash = HashSource(source, layout.source_bytes);
+  g_stats.hashed_bytes += layout.source_bytes;
   if (entry.texture && hash == entry.hash)
     return &entry;
   const bool refresh = entry.texture != nullptr;
@@ -706,6 +732,9 @@ MirroredTexture* MirrorEntry(RenderCommandList* commands, uint8_t* base,
     return nullptr;
   }
   entry.hash = hash;
+  ++g_stats.refreshes;
+  g_stats.refresh_bytes += layout.source_bytes;
+  ++g_stats.refreshes_by_format[fetch.format & 63];
   if (refresh) {
     ++g_refreshes;
   } else if (++g_uploads <= 32) {
@@ -771,6 +800,22 @@ RenderSampler* MirrorSampler(const TextureFetch& fetch) {
 
 void TextureMirrorBeginFrame(uint32_t slot) {
   g_slot = slot;
+  if (++g_stats_frames == 600) {
+    std::string formats;
+    for (uint32_t f = 0; f < 64; ++f) {
+      if (g_stats.refreshes_by_format[f])
+        formats += fmt::format(" {}:{}", f, g_stats.refreshes_by_format[f]);
+    }
+    REXLOG_INFO(
+        "native_renderer: texture mirror, 600 frames: {} lookups in {:.1f} ms, {:.1f} MB hashed, "
+        "{} uploads ({:.1f} MB) by format{}",
+        g_stats.lookups,
+        std::chrono::duration<double, std::milli>(g_stats.time).count(),
+        double(g_stats.hashed_bytes) / 1048576.0, g_stats.refreshes,
+        double(g_stats.refresh_bytes) / 1048576.0, formats);
+    g_stats = {};
+    g_stats_frames = 0;
+  }
   // This slot's frame has retired, so its buffers are free again.
   for (Staging& staging : g_staging[slot]) {
     if (g_staging_free.size() < kStagingPoolMax)

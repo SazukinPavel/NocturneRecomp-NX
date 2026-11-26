@@ -8,9 +8,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -682,8 +684,33 @@ void PlumeSurfaceRestored(void* window_handle) {
   g_pending_surface.store(window_handle, std::memory_order_release);
 }
 
+namespace {
+std::atomic<bool> g_presenting_stopped{false};
+std::atomic<int> g_presents_in_flight{0};
+
+// Counts a present in flight, and says whether presenting is still allowed.
+struct PresentScope {
+  PresentScope() {
+    g_presents_in_flight.fetch_add(1, std::memory_order_acq_rel);
+    allowed = !g_presenting_stopped.load(std::memory_order_acquire);
+  }
+  ~PresentScope() { g_presents_in_flight.fetch_sub(1, std::memory_order_acq_rel); }
+  bool allowed = false;
+};
+}  // namespace
+
+void PlumeStopPresenting() {
+  g_presenting_stopped.store(true, std::memory_order_release);
+  // A present takes at most a refresh or two; don't hang an exit on a stuck one.
+  for (int i = 0; i < 200 && g_presents_in_flight.load(std::memory_order_acquire) != 0; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+}
+
 void PlumePresentFrame() {
   if (!g_ready.load(std::memory_order_acquire))
+    return;
+  PresentScope scope;
+  if (!scope.allowed)
     return;
 
   // Before anything that touches the swap chain, since these can leave it
@@ -823,6 +850,9 @@ void PlumePresentFrame() {
 
 void PlumePresentOverlayOnly() {
   if (!g_ready.load(std::memory_order_acquire) || g_recording)
+    return;
+  PresentScope scope;
+  if (!scope.allowed)
     return;
 
   ApplySurfaceChanges();
