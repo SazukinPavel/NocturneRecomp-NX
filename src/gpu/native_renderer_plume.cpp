@@ -706,12 +706,36 @@ void PlumeStopPresenting() {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
 }
 
+namespace {
+
+// Frame pacing, logged every 600 frames: how long the guest took between
+// presents (its CPU work, the renderer's recording included), how long the
+// present itself blocked in acquire and on the frame slot's fence (GPU, or
+// the display under vsync), and how many frames missed a refresh.
+struct PacingStats {
+  using Clock = std::chrono::steady_clock;
+  Clock::time_point last_end{};
+  double guest_ms = 0, acquire_ms = 0, slot_ms = 0, worst_ms = 0;
+  uint32_t frames = 0, over_17 = 0, over_25 = 0, over_34 = 0;
+};
+PacingStats g_pacing;
+
+double MsSince(PacingStats::Clock::time_point t) {
+  return std::chrono::duration<double, std::milli>(PacingStats::Clock::now() - t).count();
+}
+
+}  // namespace
+
 void PlumePresentFrame() {
   if (!g_ready.load(std::memory_order_acquire))
     return;
   PresentScope scope;
   if (!scope.allowed)
     return;
+  const auto pacing_start = PacingStats::Clock::now();
+  if (g_pacing.last_end != PacingStats::Clock::time_point{})
+    g_pacing.guest_ms +=
+        std::chrono::duration<double, std::milli>(pacing_start - g_pacing.last_end).count();
 
   // Before anything that touches the swap chain, since these can leave it
   // absent (backgrounded on Android); the frame is then submitted unpresented.
@@ -754,7 +778,11 @@ void PlumePresentFrame() {
   }
 
   uint32_t image = 0;
-  if (presenting && !g_backend.swap_chain->acquireTexture(slot.acquire_semaphore.get(), &image)) {
+  const auto acquire_start = PacingStats::Clock::now();
+  const bool acquired =
+      presenting && g_backend.swap_chain->acquireTexture(slot.acquire_semaphore.get(), &image);
+  g_pacing.acquire_ms += MsSince(acquire_start);
+  if (presenting && !acquired) {
     // Usually means the swap chain went out of date between the check above and
     // here; the next frame's resize picks it up.
     if (++g_acquire_failures == 1) {
@@ -824,8 +852,35 @@ void PlumePresentFrame() {
   // records the next one; the only thing waited on is the frame
   // kFramesInFlight back, which by now has had a full frame to finish.
   g_slot = (g_slot + 1) % kFramesInFlight;
+  const auto slot_start = PacingStats::Clock::now();
   WaitForSlot(g_slots[g_slot]);
+  g_pacing.slot_ms += MsSince(slot_start);
   GuestFrameRetired(g_slot);
+
+  {
+    const auto end = PacingStats::Clock::now();
+    static PacingStats::Clock::time_point previous_start{};
+    if (previous_start != PacingStats::Clock::time_point{}) {
+      const double interval =
+          std::chrono::duration<double, std::milli>(pacing_start - previous_start).count();
+      g_pacing.worst_ms = std::max(g_pacing.worst_ms, interval);
+      g_pacing.over_17 += interval > 17.5 ? 1 : 0;
+      g_pacing.over_25 += interval > 25.0 ? 1 : 0;
+      g_pacing.over_34 += interval > 34.0 ? 1 : 0;
+    }
+    previous_start = pacing_start;
+    g_pacing.last_end = end;
+    if (++g_pacing.frames == 600) {
+      REXLOG_INFO(
+          "native_renderer: pacing, 600 frames: guest {:.2f} ms, acquire {:.2f} ms, frame slot "
+          "{:.2f} ms a frame; {} frames over 17.5 ms, {} over 25, {} over 34, worst {:.1f} ms",
+          g_pacing.guest_ms / 600, g_pacing.acquire_ms / 600, g_pacing.slot_ms / 600,
+          g_pacing.over_17, g_pacing.over_25, g_pacing.over_34, g_pacing.worst_ms);
+      const auto keep = g_pacing.last_end;
+      g_pacing = {};
+      g_pacing.last_end = keep;
+    }
+  }
 
 #if defined(__ANDROID__)
   // A few seconds of real frames, so a driver that dies compiling the first

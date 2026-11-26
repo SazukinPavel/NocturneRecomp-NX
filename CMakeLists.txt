@@ -323,6 +323,15 @@ endif()
 # KryptonRecomp, compile them with DXC, and pack the results. The generator also
 # writes a `.S` that `.incbin`s the pack into read-only data, so there is no
 # loose file to deploy (see src/gpu/guest_shaders.h).
+# The Switch's pack carries deko3d blobs (scripts/deko3d_blob.py); nothing is
+# added elsewhere, and the desktop gets no empty argument.
+set(_nocturne_deko3d_arg "")
+if(NOCTURNE_SWITCH)
+    set(_nocturne_deko3d_arg --deko3d)
+endif()
+if(NOT DEFINED _nocturne_uam_arg)
+    set(_nocturne_uam_arg "")
+endif()
 set(NOCTURNE_GUEST_SHADER_DIR ${CMAKE_BINARY_DIR}/guest_shaders)
 set(NOCTURNE_GUEST_SHADER_PACK ${CMAKE_BINARY_DIR}/guest_shaders.bin)
 set(NOCTURNE_GUEST_SHADER_PACK_ASM ${CMAKE_BINARY_DIR}/guest_shaders.bin.S)
@@ -361,7 +370,7 @@ add_custom_command(
         --dxc ${PLUME_DXC_EXECUTABLE}
         ${NOCTURNE_DXC_LIB_ARG}
         --formats ${NOCTURNE_SHADER_FORMATS}
-        $<$<BOOL:${NOCTURNE_SWITCH}>:--deko3d>
+        ${_nocturne_deko3d_arg}
         ${_nocturne_uam_arg}
     DEPENDS
         ${CMAKE_SOURCE_DIR}/scripts/deko3d_blob.py
@@ -536,8 +545,19 @@ rexglue_setup_target(nocturnerecomp)
 if(NOCTURNE_SWITCH)
     # nocturnerecomp.nro next to the ELF; it goes to sdmc:/switch/sotn-nx/ as
     # sotn-nx.nro. The homebrew menu icon is libnx's default for now.
-    rexglue_switch_add_nro(nocturnerecomp NAME "sotn-nx" AUTHOR "sotn-nx (NocturneRecomp port)"
-        VERSION "0.1.0")
+    # The homebrew menu icon: the game's own, from the player's default.xex.
+    set(NOCTURNE_NRO_ICON ${CMAKE_BINARY_DIR}/nro_icon.jpg)
+    add_custom_command(
+        OUTPUT ${NOCTURNE_NRO_ICON}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/gen-nro-icon.py
+            ${NOCTURNE_ICON_ICO} ${NOCTURNE_NRO_ICON}
+        DEPENDS ${NOCTURNE_ICON_ICO} ${CMAKE_SOURCE_DIR}/scripts/gen-nro-icon.py
+        COMMENT "Making the homebrew menu icon"
+        VERBATIM)
+    add_custom_target(nocturne_nro_icon DEPENDS ${NOCTURNE_NRO_ICON})
+    add_dependencies(nocturnerecomp nocturne_nro_icon)
+    rexglue_switch_add_nro(nocturnerecomp NAME "Castlevania SotN" AUTHOR "sotn-nx (NocturneRecomp)"
+        VERSION "0.1.0" ICON ${NOCTURNE_NRO_ICON})
     # Link-time optimisation of the recompiled code with the renderer and
     # hooks: the guest's thread is the one the frame rate waits on. Two LTO
     # jobs, which is what 14-16 GB of RAM holds for this much code.

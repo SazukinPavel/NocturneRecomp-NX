@@ -22,6 +22,7 @@
 #include <imgui.h>
 
 #include <rex/cvar.h>
+#include <rex/platform.h>
 #include <rex/logging.h>
 #include <rex/net/http.h>
 #include <rex/system/auto_updater.h>
@@ -353,6 +354,26 @@ class IntroDialog final : public rex::ui::ImGuiDialog {
   // The SDK's gamepad bridge only exists once the runtime is up, which is
   // after this screen, so read the pad here and hand it to ImGui as keys.
   void PollGamepad(ImGuiIO& io) {
+#if REX_PLATFORM_SWITCH
+    // The SDK's Switch layer feeds the pad to ImGui itself, every frame from
+    // HID, with A on FaceDown (switch_imgui_input.h). Reading it here as well
+    // gave ImGui two sources that disagreed frame to frame: a held direction
+    // flickered and the language list spun. Only make sure the pad navigates.
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    SDL_Gamepad* pad = nullptr;
+    if (!pad_init_) {
+      // Opening it configures HID before the runtime's input driver does,
+      // so the SDK's feed sees the pad on this screen.
+      pad_init_ = true;
+      int count = 0;
+      SDL_JoystickID* ids = SDL_GetGamepads(&count);
+      if (ids && count > 0)
+        pad = SDL_OpenGamepad(ids[0]);
+      SDL_free(ids);
+      (void)pad;
+    }
+    return;
+#endif
     if (!pad_init_) {
       pad_init_ = true;
       SDL_InitSubSystem(SDL_INIT_GAMEPAD);
