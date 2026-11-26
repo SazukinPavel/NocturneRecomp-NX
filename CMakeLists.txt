@@ -474,7 +474,6 @@ set(NOCTURNERECOMP_SOURCES
     src/platform/host_menu.cpp
     src/platform/touch_controls_overlay.cpp
     src/platform/touch_input_driver.cpp
-    src/platform/switch_controls.cpp
     src/ui/ui_text.cpp
     src/core/video_mode.cpp
     src/gpu/guest_shaders.cpp

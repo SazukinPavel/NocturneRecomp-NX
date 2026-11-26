@@ -191,9 +191,10 @@ constexpr std::array kGameDefaults = {
     DefaultValue{"mnk_mode", "true"},
     DefaultValue{"mnk_capture_mouse", "false"},
 // The Switch keeps the SDK's defaults: + is Start and - is Back, and the face
-// buttons go by letter, so A accepts and B goes back in every menu as in other
-// Switch games. Jump and attack can be moved in the game's own button
-// configuration.
+// buttons go by letter everywhere, so the button a prompt shows is the one to
+// press, and A accepts and B goes back as in every Switch game. (Switching to
+// positions in play was tried: the PS1 side's own menus, file select first,
+// then took B for yes.)
 };
 
 // cvars persisted to the friendly settings.toml by the Basic section.

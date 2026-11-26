@@ -44,7 +44,6 @@
 #endif
 
 #include "game/accent_color.h"
-#include "platform/switch_controls.h"
 #include "ui/achievements_menu.h"
 #include "screens/achievements_screen.h"
 #include "game/fast_forward.h"
@@ -411,10 +410,7 @@ class NocturnerecompApp : public rex::ReXApp {
 
     // The renderer loads no GPU plugin, so the SDK's per guest frame callback
     // (which drives the mod registry's tick) never fires; the swap hook does it.
-    nocturne::SetGuestFrameCallback([this] {
-      runtime()->mod_registry()->DispatchTick();
-      nocturne::UpdateSwitchControls(runtime()->memory()->virtual_membase());
-    });
+    nocturne::SetGuestFrameCallback([this] { runtime()->mod_registry()->DispatchTick(); });
 
     // Feed the F3 debug overlay's "Guest FPS" readout. RegisterTick fires once
     // per guest frame on GPU swap (command-processor thread); the counter is

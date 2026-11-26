@@ -4,6 +4,7 @@
 
 #include "native_renderer_texture.h"
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <unordered_map>
@@ -237,8 +238,49 @@ Layout ComputeLayout(const TextureFetch& fetch, const FormatInfo& info) {
 
 // Untile and byte swap level 0 into rows of `row_bytes`, widening on the way
 // when the format asks.
+uint32_t SwapWord(uint32_t v, uint32_t endianness) {
+  switch (endianness) {
+    case 1:  // k_8in16
+      return ((v >> 8) & 0x00FF00FFu) | ((v & 0x00FF00FFu) << 8);
+    case 2:  // k_8in32
+      return __builtin_bswap32(v);
+    case 3:  // k_16in32
+      return (v >> 16) | (v << 16);
+    default:
+      return v;
+  }
+}
+
+// ReadTexels for 32-bit texels that need no widening, the game's usual case
+// (its PS1 pages are refreshed most frames). In the tiled layout four texels
+// in a row that start on a multiple of four are 16 contiguous bytes, so a
+// group is one load, four word swaps and one store, where the general loop
+// below did a tile address, two copies and a byte swap per texel.
+void ReadTexels32(const uint8_t* source, const TextureFetch& fetch, const Layout& layout,
+                  uint32_t row_bytes, uint8_t* out) {
+  const uint32_t pitch_macro_tiles = layout.pitch_blocks / 32 > 1 ? layout.pitch_blocks / 32 : 1;
+  for (uint32_t by = 0; by < layout.height_blocks; ++by) {
+    uint8_t* row = out + size_t(by) * row_bytes;
+    for (uint32_t bx = 0; bx < layout.width_blocks; bx += 4) {
+      const uint32_t count = std::min(4u, layout.width_blocks - bx);
+      const uint64_t offset = fetch.tiled ? TiledBlockOffset(bx, by, pitch_macro_tiles, 2)
+                                          : (uint64_t(by) * layout.pitch_blocks + bx) * 4;
+      uint32_t words[4] = {};
+      if (offset + count * 4 <= layout.source_bytes)
+        std::memcpy(words, source + offset, count * 4);
+      for (uint32_t i = 0; i < 4; ++i)
+        words[i] = SwapWord(words[i], fetch.endianness);
+      std::memcpy(row + size_t(bx) * 4, words, count * 4);
+    }
+  }
+}
+
 void ReadTexels(const uint8_t* source, const TextureFetch& fetch, const FormatInfo& info,
                 const Layout& layout, uint32_t row_bytes, uint8_t* out) {
+  if (info.block_bytes == 4 && info.expand == Expand::kNone) {
+    ReadTexels32(source, fetch, layout, row_bytes, out);
+    return;
+  }
   const uint32_t pitch_macro_tiles = layout.pitch_blocks / 32 > 1 ? layout.pitch_blocks / 32 : 1;
   const uint32_t block_log2 = Log2(info.block_bytes);
   uint8_t unit[16];
@@ -365,7 +407,11 @@ bool Upload(RenderCommandList* commands, const TextureFetch& fetch, const Format
   auto* mapped = static_cast<uint8_t*>(staging->map());
   if (mapped == nullptr)
     return false;
-  std::memset(mapped, 0, bytes);
+  // The 32-bit path writes every texel (zero where the source falls short);
+  // the general one skips those, so the buffer starts cleared for it. Upload
+  // memory is write-combined: a pass over it that nothing needs is not free.
+  if (info.block_bytes != 4 || info.expand != Expand::kNone)
+    std::memset(mapped, 0, bytes);
   ReadTexels(source, fetch, info, layout, row_bytes, mapped);
   staging->unmap();
 
