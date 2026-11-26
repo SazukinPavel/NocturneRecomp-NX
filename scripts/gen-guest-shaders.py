@@ -490,7 +490,7 @@ def pack_debug(entries):
     return header + b"".join(table) + bytes(text)
 
 
-def to_deko3d(entries, jobs):
+def to_deko3d(entries, jobs, uam):
     """The Switch build: the pack's SPIR-V slot carries a Deko3DShaderBlob made
     from the SPIR-V, which the renderer hands Plume as it would the SPIR-V."""
     import concurrent.futures
@@ -500,7 +500,7 @@ def to_deko3d(entries, jobs):
         stage = "vert" if entry.kind == "vs" else "frag"
         try:
             return deko3d_blob.spirv_to_blob(entry.blobs["spirv"], stage,
-                                             deko3d_blob.GUEST_LAYOUT)
+                                             deko3d_blob.GUEST_LAYOUT, uam=uam)
         except deko3d_blob.Error as e:
             raise SystemExit("deko3d: %s: %s" % (entry.name, e))
 
@@ -535,6 +535,8 @@ def main():
     parser.add_argument("--deko3d", action="store_true",
                         help="Switch: turn each SPIR-V blob into a deko3d blob "
                              "(scripts/deko3d_blob.py), in the same pack slot")
+    parser.add_argument("--uam", default=None,
+                        help="with --deko3d: host uam, to embed each shader's DKSH")
     args = parser.parse_args()
 
     formats = [f.strip() for f in args.formats.split(",") if f.strip()]
@@ -555,7 +557,7 @@ def main():
     entries = translate(shaders, os.path.join(args.out, "hlsl"), skipped)
     compile_all(dxc_command, entries, formats, args.out, args.jobs)
     if args.deko3d:
-        to_deko3d(entries, args.jobs)
+        to_deko3d(entries, args.jobs, args.uam)
     data = pack(entries)
 
     pack_path = args.pack or os.path.join(args.out, "guest_shaders.bin")

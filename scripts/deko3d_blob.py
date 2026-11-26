@@ -2,8 +2,11 @@
 own shaders) and gen-guest-shaders.py --deko3d (the guest's).
 
 The blob is what plume_deko3d's createShader reads: a 16-byte header (magic
-"BDK3", DkStage, GLSL size, DKSH size), then the GLSL uam takes. No DKSH: the
-console compiles each shader with its own uam at first use and caches it.
+"BDK3", DkStage, GLSL size, DKSH size), then the GLSL uam takes, then the DKSH
+of the default variant when a host uam is given (ext/nx/uam built for the host:
+the same compiler the console carries). Without it the console compiles the
+shader at first use, which for the CRT filter took minutes on a Tegra X1 and
+left the screen black at start-up.
 """
 import os
 import struct
@@ -30,7 +33,7 @@ class Error(Exception):
     pass
 
 
-def spirv_to_blob(spirv, stage, layout, spirv_cross='spirv-cross'):
+def spirv_to_blob(spirv, stage, layout, spirv_cross='spirv-cross', uam=None):
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, 'shader.spv')
         with open(path, 'wb') as f:
@@ -45,4 +48,18 @@ def spirv_to_blob(spirv, stage, layout, spirv_cross='spirv-cross'):
     except deko3d_glsl.Unsupported as e:
         raise Error(str(e))
     text = glsl.encode('utf-8')
-    return struct.pack('<4I', MAGIC, DK_STAGE[stage], len(text), 0) + text
+    dksh = compile_dksh(glsl, stage, uam) if uam else b''
+    return struct.pack('<4I', MAGIC, DK_STAGE[stage], len(text), len(dksh)) + text + dksh
+
+
+def compile_dksh(glsl, stage, uam):
+    with tempfile.TemporaryDirectory() as tmp:
+        src = os.path.join(tmp, 'shader.glsl')
+        out = os.path.join(tmp, 'shader.dksh')
+        with open(src, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(glsl)
+        r = subprocess.run([uam, '-s', stage, '-o', out, src], capture_output=True, text=True)
+        if r.returncode != 0 or not os.path.exists(out):
+            raise Error('uam: ' + (r.stdout + r.stderr).strip())
+        with open(out, 'rb') as f:
+            return f.read()

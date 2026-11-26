@@ -21,10 +21,14 @@ fi
 docker run --rm -u "$(id -u):$(id -g)" -v "$WORK:/work" -w "/work/$NAME" "$IMAGE" bash -euo pipefail -c '
   # 1. Recompile default.xex to C++ (host tool), into generated/.
   /work/rexglue-sdk-bira/out/linux-amd64/rexglue codegen nocturnerecomp_manifest.toml
-  # 2. Build for the Switch against the SDK source tree.
+  # 2. uam for the host, the same compiler the console carries: the shaders are
+  #    compiled here, not at start-up on the console.
+  cmake -S ext/nx/uam -B out/uam-host -G Ninja -DCMAKE_BUILD_TYPE=Release
+  ninja -C out/uam-host uam_tool
+  # 3. Build for the Switch against the SDK source tree.
   cmake -S . -B out/switch -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE=scripts/switch-devkitA64.cmake -DREXGLUE_SWITCH_DEKO3D=ON \
-    -DREXSDK_DIR=/work/rexglue-sdk-switch
+    -DREXSDK_DIR=/work/rexglue-sdk-switch -DNOCTURNE_HOST_UAM=$PWD/out/uam-host/uam
   cmake --build out/switch -j"$(nproc)"
   cp out/switch/nocturnerecomp.nro out/switch/sotn-nx.nro
   echo "Built out/switch/sotn-nx.nro"

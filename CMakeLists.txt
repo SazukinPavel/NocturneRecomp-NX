@@ -87,6 +87,14 @@ if(NOCTURNE_SWITCH)
     # and Plume's file-to-C helper would be built for the console.
     plume_fetch_dxc()
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/shaders")
+    # ext/nx/uam built for the host (scripts/build-switch.sh does it): the
+    # shaders' DKSH is compiled here and embedded, so the console compiles
+    # nothing at start-up. Empty: the console compiles each one at first use.
+    set(NOCTURNE_HOST_UAM "" CACHE FILEPATH "Host build of ext/nx/uam's uam tool")
+    set(_nocturne_uam_arg "")
+    if(NOCTURNE_HOST_UAM)
+        set(_nocturne_uam_arg --uam "${NOCTURNE_HOST_UAM}")
+    endif()
     # The renderer's own shaders as deko3d blobs, under the SPIR-V names the
     # renderer includes (shaders/<name>.hlsl.spirv.h): these replace Plume's
     # helpers of the same names for the calls further down.
@@ -102,6 +110,7 @@ if(NOCTURNE_SWITCH)
             COMMAND ${_env} ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/gen-deko3d-shaders.py"
                 --dxc "${PLUME_DXC_EXECUTABLE}" --hlsl "${SHADER_SOURCE}" --entry "${ENTRY_POINT}"
                 --stage ${STAGE} --name "${OUTPUT_NAME}" --out-dir "${CMAKE_BINARY_DIR}/shaders"
+                ${_nocturne_uam_arg}
             DEPENDS "${SHADER_SOURCE}" "${CMAKE_SOURCE_DIR}/scripts/gen-deko3d-shaders.py"
                 "${CMAKE_SOURCE_DIR}/scripts/deko3d_blob.py"
                 "${CMAKE_SOURCE_DIR}/scripts/deko3d_glsl.py"
@@ -353,6 +362,7 @@ add_custom_command(
         ${NOCTURNE_DXC_LIB_ARG}
         --formats ${NOCTURNE_SHADER_FORMATS}
         $<$<BOOL:${NOCTURNE_SWITCH}>:--deko3d>
+        ${_nocturne_uam_arg}
     DEPENDS
         ${CMAKE_SOURCE_DIR}/scripts/deko3d_blob.py
         ${CMAKE_SOURCE_DIR}/scripts/deko3d_glsl.py

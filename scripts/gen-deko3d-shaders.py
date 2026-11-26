@@ -60,6 +60,7 @@ def main():
     ap.add_argument('--name', required=True)
     ap.add_argument('--out-dir', required=True)
     ap.add_argument('--include', action='append', default=[])
+    ap.add_argument('--uam', default=None, help='host uam: embed the compiled DKSH')
     a = ap.parse_args()
 
     profile = {'vert': 'vs_6_0', 'frag': 'ps_6_0', 'comp': 'cs_6_0'}[a.stage]
@@ -78,7 +79,8 @@ def main():
         with open(spv, 'rb') as f:
             spirv = f.read()
     try:
-        blob = deko3d_blob.spirv_to_blob(spirv, a.stage, deko3d_blob.HOST_LAYOUT, a.spirv_cross)
+        blob = deko3d_blob.spirv_to_blob(spirv, a.stage, deko3d_blob.HOST_LAYOUT, a.spirv_cross,
+                                         a.uam)
     except deko3d_blob.Error as e:
         sys.exit(f'gen-deko3d-shaders: {a.hlsl} ({a.entry}): {e}')
     write_c(a.name, blob, a.out_dir)
