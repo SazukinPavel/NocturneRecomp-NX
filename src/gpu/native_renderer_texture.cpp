@@ -263,26 +263,13 @@ void ReadTexels(const uint8_t* source, const TextureFetch& fetch, const FormatIn
   }
 }
 
-// FNV-1a over four lanes, so the multiplies do not wait on each other. Covers
-// every byte: a sprite sheet the game rewrites a cell at a time differs from
-// its last version in a few hundred bytes.
+// XXH3 of every byte: a sprite sheet the game rewrites a cell at a time
+// differs from its last version in a few hundred bytes. Every texture a frame
+// binds is hashed once a frame, so the speed matters: XXH3 runs on NEON / SSE2,
+// where the four-lane FNV-1a this replaced was bound by 64-bit multiplies (on
+// the Switch's Cortex-A57 it was 17% of the guest thread).
 uint64_t HashSource(const uint8_t* source, uint64_t bytes) {
-  constexpr uint64_t kPrime = 1099511628211ull;
-  uint64_t lanes[4] = {1469598103934665603ull, 1469598103934665603ull ^ bytes,
-                       1469598103934665603ull, 1469598103934665603ull ^ (bytes << 17)};
-  uint64_t offset = 0;
-  for (; offset + 32 <= bytes; offset += 32) {
-    uint64_t chunk[4];
-    std::memcpy(chunk, source + offset, sizeof(chunk));
-    for (uint32_t i = 0; i < 4; ++i)
-      lanes[i] = (lanes[i] ^ chunk[i]) * kPrime;
-  }
-  uint64_t hash = bytes;
-  for (uint32_t i = 0; i < 4; ++i)
-    hash = (hash ^ lanes[i]) * kPrime;
-  for (; offset < bytes; ++offset)
-    hash = (hash ^ source[offset]) * kPrime;
-  return hash;
+  return rex::graphics::TextureReplacement::HashGuestData(source, size_t(bytes));
 }
 
 // ---------------------------------------------------------------------------
@@ -328,8 +315,38 @@ std::unordered_map<TextureKey, MirroredTexture, TextureKeyHash> g_textures;
 std::unordered_map<uint32_t, std::unique_ptr<RenderSampler>> g_samplers;
 
 // Staging buffers, per frame slot: the copies read them until the frame retires.
-std::vector<std::unique_ptr<RenderBuffer>> g_staging[kFramesInFlight];
+// A retired one goes back to a pool rather than away: making a buffer is a
+// system call per allocation on the Switch (an NvMap), and the game refreshes
+// a texture most frames.
+struct Staging {
+  std::unique_ptr<RenderBuffer> buffer;
+  uint64_t size = 0;
+};
+std::vector<Staging> g_staging[kFramesInFlight];
+std::vector<Staging> g_staging_free;
+constexpr uint64_t kStagingGranularity = 64 * 1024;
+constexpr size_t kStagingPoolMax = 32;
 uint32_t g_slot = 0;
+
+// An upload buffer of at least `bytes`: the smallest pooled one that fits, or
+// a new one rounded up so that later uploads of similar sizes can reuse it.
+Staging AcquireStaging(RenderDevice* device, uint64_t bytes) {
+  size_t best = g_staging_free.size();
+  for (size_t i = 0; i < g_staging_free.size(); ++i) {
+    if (g_staging_free[i].size >= bytes &&
+        (best == g_staging_free.size() || g_staging_free[i].size < g_staging_free[best].size))
+      best = i;
+  }
+  if (best != g_staging_free.size()) {
+    Staging found = std::move(g_staging_free[best]);
+    g_staging_free.erase(g_staging_free.begin() + ptrdiff_t(best));
+    return found;
+  }
+  Staging made;
+  made.size = (bytes + kStagingGranularity - 1) / kStagingGranularity * kStagingGranularity;
+  made.buffer = device->createBuffer(RenderBufferDesc::UploadBuffer(made.size));
+  return made;
+}
 
 bool g_format_reported[64] = {};
 uint64_t g_uploads = 0;
@@ -341,7 +358,8 @@ bool Upload(RenderCommandList* commands, const TextureFetch& fetch, const Format
   const uint32_t row_bytes =
       AlignUp(layout.width_blocks * HostBlockBytes(info), kUploadRowAlignment);
   const uint64_t bytes = uint64_t(row_bytes) * layout.height_blocks;
-  auto staging = device->createBuffer(RenderBufferDesc::UploadBuffer(bytes));
+  Staging pooled = AcquireStaging(device, bytes);
+  RenderBuffer* staging = pooled.buffer.get();
   if (!staging)
     return false;
   auto* mapped = static_cast<uint8_t*>(staging->map());
@@ -363,11 +381,11 @@ bool Upload(RenderCommandList* commands, const TextureFetch& fetch, const Format
                      RenderTextureBarrier(entry.texture.get(), RenderTextureLayout::COPY_DEST));
   commands->copyTextureRegion(
       RenderTextureCopyLocation::Subresource(entry.texture.get()),
-      RenderTextureCopyLocation::PlacedFootprint(staging.get(), info.host, fetch.width,
+      RenderTextureCopyLocation::PlacedFootprint(staging, info.host, fetch.width,
                                                  fetch.height, 1, row_texels));
   commands->barriers(RenderBarrierStage::GRAPHICS,
                      RenderTextureBarrier(entry.texture.get(), RenderTextureLayout::SHADER_READ));
-  g_staging[g_slot].push_back(std::move(staging));
+  g_staging[g_slot].push_back(std::move(pooled));
   return true;
 }
 
@@ -450,7 +468,8 @@ bool UploadReplacement(RenderCommandList* commands, const TextureReplacementData
   RenderDevice* device = PlumeDevice();
   const uint32_t row_bytes = AlignUp(data.width * 4, kUploadRowAlignment);
   const uint64_t bytes = uint64_t(row_bytes) * data.height;
-  auto staging = device->createBuffer(RenderBufferDesc::UploadBuffer(bytes));
+  Staging pooled = AcquireStaging(device, bytes);
+  RenderBuffer* staging = pooled.buffer.get();
   if (!staging)
     return false;
   auto* mapped = static_cast<uint8_t*>(staging->map());
@@ -476,11 +495,11 @@ bool UploadReplacement(RenderCommandList* commands, const TextureReplacementData
                      RenderTextureBarrier(entry.texture.get(), RenderTextureLayout::COPY_DEST));
   commands->copyTextureRegion(
       RenderTextureCopyLocation::Subresource(entry.texture.get()),
-      RenderTextureCopyLocation::PlacedFootprint(staging.get(), RenderFormat::R8G8B8A8_UNORM,
+      RenderTextureCopyLocation::PlacedFootprint(staging, RenderFormat::R8G8B8A8_UNORM,
                                                  data.width, data.height, 1, row_bytes / 4));
   commands->barriers(RenderBarrierStage::GRAPHICS,
                      RenderTextureBarrier(entry.texture.get(), RenderTextureLayout::SHADER_READ));
-  g_staging[g_slot].push_back(std::move(staging));
+  g_staging[g_slot].push_back(std::move(pooled));
   entry.replaced = true;
   entry.replaced_width = data.width;
   entry.replaced_height = data.height;
@@ -706,6 +725,11 @@ RenderSampler* MirrorSampler(const TextureFetch& fetch) {
 
 void TextureMirrorBeginFrame(uint32_t slot) {
   g_slot = slot;
+  // This slot's frame has retired, so its buffers are free again.
+  for (Staging& staging : g_staging[slot]) {
+    if (g_staging_free.size() < kStagingPoolMax)
+      g_staging_free.push_back(std::move(staging));
+  }
   g_staging[slot].clear();
 }
 
@@ -718,6 +742,7 @@ void ShutdownTextureMirror() {
   g_samplers.clear();
   for (auto& staging : g_staging)
     staging.clear();
+  g_staging_free.clear();
 }
 
 }  // namespace nocturne
