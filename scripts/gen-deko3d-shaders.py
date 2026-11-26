@@ -2,7 +2,7 @@
 """Builds one of the renderer's own shaders for the Switch's deko3d.
 
     gen-deko3d-shaders.py --dxc DXC --hlsl src/shaders/blit.frag.hlsl --entry PSMain
-        --stage frag --name blitFrag --out-dir build/shaders [--sampler-first 0:1]
+        --stage frag --name blitFrag --out-dir build/shaders
 
 HLSL -> SPIR-V (DXC, the same options Plume's shader helper uses) -> Vulkan GLSL
 (spirv-cross) -> the GLSL uam takes (deko3d_glsl.py) -> a Deko3DShaderBlob, the
@@ -11,24 +11,19 @@ DkStage, GLSL size, DKSH size), then the GLSL. No DKSH is put in: the console
 compiles each shader with its own uam at first use and keeps the result in the
 DKSH cache, so what runs never depends on the host's uam.
 
-The blob is written as <out-dir>/<name>.hlsl.spirv.h/.c, under the names the
-desktop build gives its SPIR-V (<name>BlobSPIRV), so the renderer includes and
+The conversion is deko3d_blob.py's. The blob is written as
+<out-dir>/<name>.hlsl.spirv.h/.c, under the names the desktop build gives its SPIR-V (<name>BlobSPIRV), so the renderer includes and
 passes it the same way; on the Switch Plume's shader format is DEKO3D and that
 slot carries this blob instead.
 """
 import argparse
 import os
-import struct
 import subprocess
 import sys
 import tempfile
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import deko3d_glsl  # noqa: E402
-
-DK_STAGE = {'vert': 0, 'frag': 4, 'comp': 5}
-MAGIC = 0x334B4442  # "BDK3"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import deko3d_blob  # noqa: E402
 
 
 def run(cmd, **kw):
@@ -61,13 +56,10 @@ def main():
     ap.add_argument('--spirv-cross', default='spirv-cross')
     ap.add_argument('--hlsl', required=True)
     ap.add_argument('--entry', required=True)
-    ap.add_argument('--stage', required=True, choices=sorted(DK_STAGE))
+    ap.add_argument('--stage', required=True, choices=('vert', 'frag', 'comp'))
     ap.add_argument('--name', required=True)
     ap.add_argument('--out-dir', required=True)
     ap.add_argument('--include', action='append', default=[])
-    ap.add_argument('--image-first', default='')
-    ap.add_argument('--sampler-first', default='0:1',
-                    help='set:binding of each set\'s first sampler (the renderer\'s sets put it at 1)')
     a = ap.parse_args()
 
     profile = {'vert': 'vs_6_0', 'frag': 'ps_6_0', 'comp': 'cs_6_0'}[a.stage]
@@ -83,18 +75,12 @@ def main():
             # As Plume's helper: the D3D clip space convention, flipped for the target.
             cmd.append('-fvk-invert-y')
         run(cmd)
-        vk = run([a.spirv_cross, spv, '--version', '460', '--vulkan-semantics',
-                  '--relax-nan-checks']).stdout
-
-    pairs = lambda text: {int(k): int(v) for k, v in (p.split(':') for p in text.split(',') if p)}
+        with open(spv, 'rb') as f:
+            spirv = f.read()
     try:
-        glsl, _ = deko3d_glsl.convert(vk, a.stage, {}, 'ids', pairs(a.image_first),
-                                      pairs(a.sampler_first))
-    except deko3d_glsl.Unsupported as e:
+        blob = deko3d_blob.spirv_to_blob(spirv, a.stage, deko3d_blob.HOST_LAYOUT, a.spirv_cross)
+    except deko3d_blob.Error as e:
         sys.exit(f'gen-deko3d-shaders: {a.hlsl} ({a.entry}): {e}')
-
-    text = glsl.encode('utf-8')
-    blob = struct.pack('<4I', MAGIC, DK_STAGE[a.stage], len(text), 0) + text
     write_c(a.name, blob, a.out_dir)
     return 0
 

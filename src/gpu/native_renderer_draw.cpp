@@ -1242,6 +1242,12 @@ RenderShader* EnsureShader(RenderDevice* device, const GuestShader& shader,
     cached = device->createShader(shader.dxil, shader.dxil_size, "main", format);
   else if (format == RenderShaderFormat::SPIRV && shader.spirv_size != 0)
     cached = device->createShader(shader.spirv, shader.spirv_size, "main", format);
+#if defined(__SWITCH__)
+  // The Switch's pack carries deko3d blobs in the SPIR-V slot
+  // (gen-guest-shaders.py --deko3d).
+  else if (format == RenderShaderFormat::DEKO3D && shader.spirv_size != 0)
+    cached = device->createShader(shader.spirv, shader.spirv_size, "main", format);
+#endif
   return cached.get();
 }
 

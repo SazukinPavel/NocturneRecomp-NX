@@ -490,6 +490,26 @@ def pack_debug(entries):
     return header + b"".join(table) + bytes(text)
 
 
+def to_deko3d(entries, jobs):
+    """The Switch build: the pack's SPIR-V slot carries a Deko3DShaderBlob made
+    from the SPIR-V, which the renderer hands Plume as it would the SPIR-V."""
+    import concurrent.futures
+    import deko3d_blob
+
+    def convert(entry):
+        stage = "vert" if entry.kind == "vs" else "frag"
+        try:
+            return deko3d_blob.spirv_to_blob(entry.blobs["spirv"], stage,
+                                             deko3d_blob.GUEST_LAYOUT)
+        except deko3d_blob.Error as e:
+            raise SystemExit("deko3d: %s: %s" % (entry.name, e))
+
+    todo = [e for e in entries if e.blobs.get("spirv")]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        for entry, blob in zip(todo, pool.map(convert, todo)):
+            entry.blobs["spirv"] = blob
+
+
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -512,6 +532,9 @@ def main():
     parser.add_argument("--formats", default="dxil,spirv",
                         help="comma separated: dxil, spirv")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    parser.add_argument("--deko3d", action="store_true",
+                        help="Switch: turn each SPIR-V blob into a deko3d blob "
+                             "(scripts/deko3d_blob.py), in the same pack slot")
     args = parser.parse_args()
 
     formats = [f.strip() for f in args.formats.split(",") if f.strip()]
@@ -531,6 +554,8 @@ def main():
     shaders, skipped = load_shaders(args.media)
     entries = translate(shaders, os.path.join(args.out, "hlsl"), skipped)
     compile_all(dxc_command, entries, formats, args.out, args.jobs)
+    if args.deko3d:
+        to_deko3d(entries, args.jobs)
     data = pack(entries)
 
     pack_path = args.pack or os.path.join(args.out, "guest_shaders.bin")

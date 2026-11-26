@@ -785,7 +785,21 @@ namespace plume {
         graphicsBuffersDirty = true;  // banjo-nx (2026-10-23, batch 6)
     }
 
-    void Deko3DCommandList::setGraphicsRootDescriptor(RenderBufferReference, uint32_t) {}
+    // sotn-nx: root descriptors (constant buffers bound straight from a buffer, as NocturneRecomp's guest draws pass
+    // their constants) go to UBO slots RootUboFirst + index, which deko3d_glsl.py gives the root register space's
+    // bindings (--root-space): slots 6..14, above the push constants (5).
+    static constexpr uint32_t RootUboFirst = 6;
+    static constexpr uint32_t RootUboCount = 9;
+
+    void Deko3DCommandList::setGraphicsRootDescriptor(RenderBufferReference bufferReference, uint32_t rootDescriptorIndex) {
+        const Deko3DBuffer *buffer = static_cast<const Deko3DBuffer *>(bufferReference.ref);
+        if (buffer == nullptr || rootDescriptorIndex >= RootUboCount || bufferReference.offset >= buffer->desc.size)
+            return;
+        // A uniform buffer binding reads at most 64 KiB; the shader declares what it reads.
+        const uint64_t size = std::min<uint64_t>(buffer->desc.size - bufferReference.offset, 0x10000);
+        Deko3DBindUniform(this, RootUboFirst + rootDescriptorIndex, buffer->gpu + bufferReference.offset,
+                          alignUp(uint32_t(size), 16));
+    }
     void Deko3DCommandList::setRaytracingPipelineLayout(const RenderPipelineLayout *) {}
     void Deko3DCommandList::setRaytracingPushConstants(uint32_t, const void *, uint32_t, uint32_t) {}
     void Deko3DCommandList::setRaytracingDescriptorSet(RenderDescriptorSet *, uint32_t) {}

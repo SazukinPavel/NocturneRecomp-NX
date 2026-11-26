@@ -126,7 +126,7 @@ def shared_word_offset(expr, temps):
     return int(m.group(1)) * 16 + 'xyzw'.index(m.group(2)) * 4
 
 
-def convert(src, stage, ubo_map, sampler_words='ids', image_first=None, sampler_first=None):
+def convert(src, stage, ubo_map, sampler_words='ids', image_first=None, sampler_first=None, root_space=None):
     text = src.replace('\r\n', '\n')
     notes = []
     # sotn-nx: plain (not arrayed) textures and samplers, one descriptor per binding as NocturneRecomp's sets are.
@@ -299,6 +299,12 @@ def convert(src, stage, ubo_map, sampler_words='ids', image_first=None, sampler_
     # ---- constant buffers
     def ubo_decl(m):
         s, b = int(m.group(1)), int(m.group(2))
+        # sotn-nx: root descriptors (constant buffers register(b<i>, space<root_space>)) are UBO slot 6 + i,
+        # where plume_deko3d's setGraphicsRootDescriptor binds them.
+        if root_space is not None and s == root_space:
+            if b >= 9:
+                raise Unsupported(f'root constant buffer {b} past the nine root slots')
+            return f'layout(binding = {6 + b}, std140) uniform'
         if b != 0 or s not in ubo_map:
             raise Unsupported(f'constant buffer at set {s} binding {b} has no UBO binding (--ubo-map)')
         return f'layout(binding = {ubo_map[s]}, std140) uniform'
@@ -455,6 +461,8 @@ def main():
     ap.add_argument('output')
     ap.add_argument('--stage', default='')
     ap.add_argument('--ubo-map', default='5:0,6:1,7:2', help='constant buffer set:binding pairs')
+    ap.add_argument('--root-space', type=int, default=None,
+                    help='sotn-nx: register space of the root constant buffers (UBO slots 6..14)')
     ap.add_argument('--image-first', default='', help='sotn-nx: set:first image binding pairs (plain textures)')
     ap.add_argument('--sampler-first', default='', help='sotn-nx: set:first sampler binding pairs (plain samplers)')
     ap.add_argument('--sampler-words', default='ids', choices=('ids', 'handle'),
@@ -464,7 +472,8 @@ def main():
     src = open(a.input, encoding='utf-8').read()
     try:
         pairs = lambda text: {int(k): int(v) for k, v in (p.split(':') for p in text.split(',') if p)}
-        out, _ = convert(src, a.stage, ubo_map, a.sampler_words, pairs(a.image_first), pairs(a.sampler_first))
+        out, _ = convert(src, a.stage, ubo_map, a.sampler_words, pairs(a.image_first), pairs(a.sampler_first),
+                         a.root_space)
     except Unsupported as e:
         print(f'deko3d_glsl: {a.input}: {e}', file=sys.stderr)
         return 1

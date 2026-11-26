@@ -103,6 +103,7 @@ if(NOCTURNE_SWITCH)
                 --dxc "${PLUME_DXC_EXECUTABLE}" --hlsl "${SHADER_SOURCE}" --entry "${ENTRY_POINT}"
                 --stage ${STAGE} --name "${OUTPUT_NAME}" --out-dir "${CMAKE_BINARY_DIR}/shaders"
             DEPENDS "${SHADER_SOURCE}" "${CMAKE_SOURCE_DIR}/scripts/gen-deko3d-shaders.py"
+                "${CMAKE_SOURCE_DIR}/scripts/deko3d_blob.py"
                 "${CMAKE_SOURCE_DIR}/scripts/deko3d_glsl.py"
             COMMENT "Building ${OUTPUT_NAME} for deko3d"
             VERBATIM)
@@ -351,7 +352,10 @@ add_custom_command(
         --dxc ${PLUME_DXC_EXECUTABLE}
         ${NOCTURNE_DXC_LIB_ARG}
         --formats ${NOCTURNE_SHADER_FORMATS}
+        $<$<BOOL:${NOCTURNE_SWITCH}>:--deko3d>
     DEPENDS
+        ${CMAKE_SOURCE_DIR}/scripts/deko3d_blob.py
+        ${CMAKE_SOURCE_DIR}/scripts/deko3d_glsl.py
         ${CMAKE_SOURCE_DIR}/scripts/gen-guest-shaders.py
         ${CMAKE_SOURCE_DIR}/ext/KryptonRecomp/shader_build.py
         ${CMAKE_SOURCE_DIR}/ext/KryptonRecomp/shader_extract.py
@@ -519,6 +523,12 @@ else()
 endif()
 
 rexglue_setup_target(nocturnerecomp)
+if(NOCTURNE_SWITCH)
+    # nocturnerecomp.nro next to the ELF; it goes to sdmc:/switch/sotn-nx/ as
+    # sotn-nx.nro. The homebrew menu icon is libnx's default for now.
+    rexglue_switch_add_nro(nocturnerecomp NAME "sotn-nx" AUTHOR "sotn-nx (NocturneRecomp port)"
+        VERSION "0.1.0")
+endif()
 
 # RexLiveless Guide: Xbox LIVE replacement (sign-in, friends, leaderboards).
 # Its sources compile into the executable, after rexglue_setup_target.
