@@ -538,6 +538,18 @@ if(NOCTURNE_SWITCH)
     # sotn-nx.nro. The homebrew menu icon is libnx's default for now.
     rexglue_switch_add_nro(nocturnerecomp NAME "sotn-nx" AUTHOR "sotn-nx (NocturneRecomp port)"
         VERSION "0.1.0")
+    # Link-time optimisation of the recompiled code with the renderer and
+    # hooks: the guest's thread is the one the frame rate waits on. Two LTO
+    # jobs, which is what 14-16 GB of RAM holds for this much code.
+    option(NOCTURNE_LTO "Switch: link-time optimisation" OFF)
+    if(NOCTURNE_LTO)
+        foreach(_lto_target nocturnerecomp nocturnerecomp_recomp)
+            if(TARGET ${_lto_target})
+                target_compile_options(${_lto_target} PRIVATE -flto=auto -fno-fat-lto-objects)
+            endif()
+        endforeach()
+        target_link_options(nocturnerecomp PRIVATE -flto=2)
+    endif()
 endif()
 
 # RexLiveless Guide: Xbox LIVE replacement (sign-in, friends, leaderboards).

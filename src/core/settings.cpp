@@ -188,6 +188,11 @@ constexpr std::array kGameDefaults = {
                  "download/catalog.json"},
     DefaultValue{"mnk_mode", "true"},
     DefaultValue{"mnk_capture_mouse", "false"},
+#if REX_PLATFORM_SWITCH
+    // Face buttons by position, as the game was laid out for the Xbox pad (and
+    // the PlayStation before it): the bottom button jumps, the left attacks.
+    DefaultValue{"input_xbox_layout", "true"},
+#endif
 };
 
 // cvars persisted to the friendly settings.toml by the Basic section.
