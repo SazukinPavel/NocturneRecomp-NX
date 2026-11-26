@@ -934,6 +934,12 @@ void ShutdownPlumeBackend() {
     WaitForAllSlots();
   if (g_backend.swap_chain && g_present_wait)
     g_backend.swap_chain->wait();
+#if defined(__SWITCH__)
+  // The device stays: the SDK frees the ImGui drawer's textures after this (in
+  // OnDestroy), and deko3d resources outliving their device crash when freed.
+  // The process ends right after, which reclaims everything at once.
+  return;
+#endif
   ShutdownGuestDraw();
 
   g_backend.framebuffers.clear();

@@ -278,10 +278,57 @@ void ReadTexels32(const uint8_t* source, const TextureFetch& fetch, const Layout
   }
 }
 
+// Every 16-bit texel of a format widened to RGBA8, as ExpandTexel makes it:
+// one table lookup per texel instead of four widenings. Built on first use.
+const uint32_t* ExpandTable(Expand expand) {
+  static std::unique_ptr<uint32_t[]> tables[4];
+  std::unique_ptr<uint32_t[]>& table = tables[size_t(expand) & 3];
+  if (!table) {
+    table = std::make_unique<uint32_t[]>(65536);
+    for (uint32_t v = 0; v < 65536; ++v) {
+      uint8_t rgba[4];
+      ExpandTexel(uint16_t(v), expand, rgba);
+      std::memcpy(&table[v], rgba, 4);
+    }
+  }
+  return table.get();
+}
+
+// ReadTexels for 16-bit texels widened to RGBA8 (the game refreshes a
+// k_1_5_5_5 page of this kind every frame). Eight texels starting on a
+// multiple of eight are 16 contiguous bytes in the tiled layout. Only 8in16
+// swaps a 16-bit texel: the general loop below applies the 32-bit swaps to
+// whole 4-byte units, which a 2-byte block never is, so neither does this.
+void ReadTexels16(const uint8_t* source, const TextureFetch& fetch, const FormatInfo& info,
+                  const Layout& layout, uint32_t row_bytes, uint8_t* out) {
+  const uint32_t* table = ExpandTable(info.expand);
+  const uint32_t pitch_macro_tiles = layout.pitch_blocks / 32 > 1 ? layout.pitch_blocks / 32 : 1;
+  const bool swap = fetch.endianness == 1;
+  for (uint32_t by = 0; by < layout.height_blocks; ++by) {
+    uint8_t* row = out + size_t(by) * row_bytes;
+    for (uint32_t bx = 0; bx < layout.width_blocks; bx += 8) {
+      const uint32_t count = std::min(8u, layout.width_blocks - bx);
+      const uint64_t offset = fetch.tiled ? TiledBlockOffset(bx, by, pitch_macro_tiles, 1)
+                                          : (uint64_t(by) * layout.pitch_blocks + bx) * 2;
+      uint16_t texels[8] = {};
+      if (offset + count * 2 <= layout.source_bytes)
+        std::memcpy(texels, source + offset, count * 2);
+      uint32_t rgba[8];
+      for (uint32_t i = 0; i < 8; ++i)
+        rgba[i] = table[swap ? __builtin_bswap16(texels[i]) : texels[i]];
+      std::memcpy(row + size_t(bx) * 4, rgba, count * 4);
+    }
+  }
+}
+
 void ReadTexels(const uint8_t* source, const TextureFetch& fetch, const FormatInfo& info,
                 const Layout& layout, uint32_t row_bytes, uint8_t* out) {
   if (info.block_bytes == 4 && info.expand == Expand::kNone) {
     ReadTexels32(source, fetch, layout, row_bytes, out);
+    return;
+  }
+  if (info.block_bytes == 2 && info.expand != Expand::kNone) {
+    ReadTexels16(source, fetch, info, layout, row_bytes, out);
     return;
   }
   const uint32_t pitch_macro_tiles = layout.pitch_blocks / 32 > 1 ? layout.pitch_blocks / 32 : 1;
@@ -329,6 +376,11 @@ struct MirroredTexture {
   // Whether the host texture is a mod's image, which has its own extent and
   // format. See the replacement section.
   bool replaced = false;
+  // Frames in a row the source was found changed. A texture the game rewrites
+  // every frame (its PS1 framebuffer page) is then uploaded without hashing it
+  // first, which would only confirm the change; one frame in 16 hashes again,
+  // to notice it has gone still.
+  uint32_t changed_streak = 0;
   uint32_t replaced_width = 0;
   uint32_t replaced_height = 0;
   // The SDK replacement hash of the source, computed on demand and valid while
@@ -420,10 +472,12 @@ bool Upload(RenderCommandList* commands, const TextureFetch& fetch, const Format
   auto* mapped = static_cast<uint8_t*>(staging->map());
   if (mapped == nullptr)
     return false;
-  // The 32-bit path writes every texel (zero where the source falls short);
+  // The 32-bit and widening 16-bit paths write every texel (zero where the source falls short);
   // the general one skips those, so the buffer starts cleared for it. Upload
   // memory is write-combined: a pass over it that nothing needs is not free.
-  if (info.block_bytes != 4 || info.expand != Expand::kNone)
+  const bool writes_all = (info.block_bytes == 4 && info.expand == Expand::kNone) ||
+                         (info.block_bytes == 2 && info.expand != Expand::kNone);
+  if (!writes_all)
     std::memset(mapped, 0, bytes);
   ReadTexels(source, fetch, info, layout, row_bytes, mapped);
   staging->unmap();
@@ -693,10 +747,20 @@ MirroredTexture* MirrorEntryImpl(RenderCommandList* commands, uint8_t* base,
     }
   }
 
-  const uint64_t hash = HashSource(source, layout.source_bytes);
-  g_stats.hashed_bytes += layout.source_bytes;
-  if (entry.texture && hash == entry.hash)
-    return &entry;
+  constexpr uint32_t kAlwaysChanging = 4;
+  const bool skip_hash = entry.texture && !entry.replaced &&
+                         entry.changed_streak >= kAlwaysChanging && (frame & 15) != 0 &&
+                         ActiveReplacement() == nullptr && !REXCVAR_GET(texture_dump_enabled);
+  uint64_t hash = entry.hash + 1;  // anything but the last one: "changed"
+  if (!skip_hash) {
+    hash = HashSource(source, layout.source_bytes);
+    g_stats.hashed_bytes += layout.source_bytes;
+    if (entry.texture && hash == entry.hash) {
+      entry.changed_streak = 0;
+      return &entry;
+    }
+  }
+  ++entry.changed_streak;
   const bool refresh = entry.texture != nullptr;
 
   uint64_t content_hash = 0;
