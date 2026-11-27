@@ -1,0 +1,17 @@
+Bounty hunter: copy 512 targets, not 2048
+
+BH_InitTargetPool looped to sizeof(BH_BaseTargets), the size in bytes (2048),
+over an int array of 512, so it wrote 6 KB past BH_TargetValid into the
+globals after it. GCC reports it (-Wstringop-overflow).
+
+--- a/Source/xb_rando.cpp
++++ b/Source/xb_rando.cpp
+@@ -3427,7 +3427,7 @@
+ void BH_InitTargetPool()
+ {
+ 	for(int i=0;i<512;i++)	{	BH_TargetValid[i] = 0;	}	// Initial Wipe
+-	for(int i=0;i<sizeof(BH_BaseTargets);i++)	{	BH_TargetValid[i] = BH_BaseTargets[i];	}
++	for(int i=0;i<(int)(sizeof(BH_BaseTargets)/sizeof(BH_BaseTargets[0]));i++)	{	BH_TargetValid[i] = BH_BaseTargets[i];	}
+ 	
+ 	// Invalid Targets that have Rare Drop assigned.
+ 	BH_TargetValid[89] = 0;	// Unnamed Medusa Head Enemy?
