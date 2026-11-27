@@ -15,7 +15,7 @@ You need Linux (or WSL) with Docker and git, and your own Castlevania: Symphony 
 the Night XBLA package (World release, the `LIVE`/STFS file).
 
 ```sh
-git clone --recursive -b switch https://github.com/SazukinPavel/sotn-nx.git
+git clone --recursive -b switch https://github.com/SazukinPavel/NocturneRecomp-NX.git sotn-nx
 cd sotn-nx
 python3 scripts/extract_game.py /path/to/your/XBLA/package   # fills assets/
 scripts/build-switch.sh                                       # out/switch/sotn-nx.nro
