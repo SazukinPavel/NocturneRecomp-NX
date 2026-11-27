@@ -7,9 +7,9 @@
 HLSL -> SPIR-V (DXC, the same options Plume's shader helper uses) -> Vulkan GLSL
 (spirv-cross) -> the GLSL uam takes (deko3d_glsl.py) -> a Deko3DShaderBlob, the
 container plume_deko3d's createShader reads: a 16-byte header (magic "BDK3",
-DkStage, GLSL size, DKSH size), then the GLSL. No DKSH is put in: the console
-compiles each shader with its own uam at first use and keeps the result in the
-DKSH cache, so what runs never depends on the host's uam.
+DkStage, GLSL size, DKSH size), the GLSL, then the DKSH when --uam names a host
+uam (ext/nx/uam built for the host: the same compiler the console carries). With
+a DKSH the console uses it as is; without one it compiles the GLSL at first use.
 
 The conversion is deko3d_blob.py's. The blob is written as
 <out-dir>/<name>.hlsl.spirv.h/.c, under the names the desktop build gives its SPIR-V (<name>BlobSPIRV), so the renderer includes and

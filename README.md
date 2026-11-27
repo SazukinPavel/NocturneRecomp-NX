@@ -1,5 +1,9 @@
 # NocturneRecomp
 
+> **This fork adds a Nintendo Switch build** (homebrew `.nro`, deko3d renderer, Horizon
+> audio and input). How to build and run it: [docs/switch.md](docs/switch.md). It lives
+> on the `switch` branch; everything below is the upstream README.
+
 Static recompilation of **Castlevania: Symphony of the Night** (Xbox Live Arcade) for Windows,
 Linux, macOS and Android, built on the [ReXGlue SDK](https://github.com/birabittoh/rexglue-sdk).
 
