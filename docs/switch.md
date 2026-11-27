@@ -3,7 +3,7 @@
 A homebrew `.nro` for Atmosphère, built from this repository with devkitPro.
 It runs on an OLED Switch in handheld mode at 60 FPS in most places; busy castle
 rooms drop to 36-50 FPS, because the recompiled game code itself takes longer than a
-frame there. Docked mode and the other models are untested.
+frame there. Docked mode (HDMI) works too; the other models are untested.
 
 **You must own the game.** Nothing from the game is in this repository, and no
 `.nro` is published: it holds code and shaders made from your copy of the game,
@@ -106,7 +106,8 @@ Everything is written next to the NRO, in `logs/` and `logs/rex/`:
 ## Known problems
 
 - Frame drops in busy castle rooms: the recompiled game code needs 17-21 ms there.
-- Docked mode, other Switch models and a second player are untested.
+- Other Switch models and a second player are untested. Docked, the 720p picture is scaled
+  up by the console.
 - No network features.
 
 ## Credits

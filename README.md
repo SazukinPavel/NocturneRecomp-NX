@@ -1,174 +1,86 @@
-# NocturneRecomp
+# NocturneRecomp-NX
 
-> **This fork adds a Nintendo Switch build** (homebrew `.nro`, deko3d renderer, Horizon
-> audio and input). How to build and run it: [docs/switch.md](docs/switch.md). It lives
-> on the `switch` branch; everything below is the upstream README.
+**Castlevania: Symphony of the Night (Xbox Live Arcade) running natively on the Nintendo Switch.**
 
-Static recompilation of **Castlevania: Symphony of the Night** (Xbox Live Arcade) for Windows,
-Linux, macOS and Android, built on the [ReXGlue SDK](https://github.com/birabittoh/rexglue-sdk).
+A homebrew `.nro` for Atmosphère. It is the Switch port of
+[NocturneRecomp](https://github.com/birabittoh/NocturneRecomp): the game's Xbox 360 code is
+statically recompiled to native ARM64 at build time, not emulated, and drawn with deko3d,
+the Switch's own graphics API.
 
-This project converts the Xbox 360 PowerPC `default.xex` into native x86_64 and arm64
-code at build time, then wraps it with a small host runtime (logging,
-overlays, hooks) so the game runs natively and can be modded like a PC port.
+> **You must own the game.** This repository holds no game code, data or assets, and no
+> ready-made `.nro` is published anywhere: a build contains code made from your copy of the
+> game, so you build it yourself from your own legally dumped XBLA package.
 
-**You must own the game.** This project does **not** ship any copyrighted code, data, or assets. You provide your own legally dumped game.
+## What works
 
-Feel free to visit NocturneRecomp's [official Discord server](https://discord.gg/DJe2pXMH7S) if you need any help.
+| | |
+|---|---|
+| Consoles | tested on a Switch OLED, handheld and docked (HDMI); Atmosphère required |
+| Speed | 60 FPS in most of the castle; the busiest rooms drop to 36-50 FPS (the game code itself is the limit there) |
+| Graphics | deko3d renderer, every shader compiled ahead of time on the build machine: no shader stutter |
+| Sound | music (WMA) and effects (XMA) through the Switch's audio output, with a limiter against clipping |
+| Controls | Joy-Cons (tested) or any standard Switch pad; Switch-style buttons (**A** accepts, **B** goes back, **+** is Start) |
+| Start screen | NocturneRecomp's launcher: language, randomizer (MottZilla's), saves, mods; pad and touch screen |
+| Saves | on the SD card, next to the game |
+| Exit | back to the homebrew menu without errors |
 
-# Get the game on [Goopie](https://goopie.xyz/#/library/nocturnerecomp)!
+Not available on the Switch: network features (RexLiveless, the update check, the mod
+catalog). A second player is untested.
 
-## Using a prebuilt release
+## Build it
 
-Get the latest stable build from the [Releases](../../releases/latest) page.
+You need a PC with Linux (or Windows with WSL), Docker and git, and your own
+**Castlevania: Symphony of the Night** XBLA package (World release, the `LIVE`/STFS file).
 
-Nightly builds are available from [CI artifacts](https://nightly.link/birabittoh/NocturneRecomp/workflows/ci/main?preview).
-
-| Platform | Download | First run |
-|---|---|---|
-| Windows | `nocturnerecomp-<tag>-win-amd64.zip` | extract the archive and run `nocturnerecomp.exe` |
-| Linux | `nocturnerecomp-<tag>-linux-amd64.tar.gz` / `-linux-arm64.tar.gz` | extract the archive and run `nocturnerecomp` |
-| macOS | `nocturnerecomp-<tag>-mac-arm64.dmg` / `-mac-amd64.dmg` | drag the app to Applications; the build is not notarized, so right-click it and choose **Open** the first time |
-| Android | `nocturnerecomp-<tag>-android-arm64.apk` | sideload the APK (allow installs from your browser or file manager) |
-
-### The start screen
-
-The game opens on a start screen. Pick your legally dumped XBLA package (the
-`LIVE`/STFS file, which has no extension) with **Select File**, then
-**Extract**.
-
-Two releases are recognized, and each is installed into its own folder of
-the game library. Either one is enough to play, and there is nothing to pick:
-with both installed the game uses them together, World's files plus what the
-Japanese release has.
-
-| Release | Folder | Adds |
-|---|---|---|
-| Castlevania: Symphony of the Night (Xbox Live Arcade, World) | `assets/xbla-world` | the base game |
-| Dracula X: Nocturne in the Moonlight (Xbox Live Arcade, Japan) | `assets/xbla-jp` | the story movies (opening, castle collapse, ending), the Japanese voices, its own artwork (the Dracula X logo and the PS1 side's text graphics), and its Japanese text when the game language is Japanese |
-
-With both installed, the settings overlay (F4) has two more rows on the
-General tab, and both apply without a restart:
-
-- **Force English Voices**: World's voices instead of JP's (off by default).
-- **Artwork**: **Auto** (JP's while the language is Japanese, World's
-  otherwise), **JP** or **World**.
-
-A JP-only install plays too, with everything coming from the Japanese
-release.
-
-The start screen also has a **Mods** page and a **Saves** page (export a
-save as a zip, import one into an empty slot, delete). It is skipped once a
-version is installed; use **Restart to Start Screen** in the settings
-overlay (F4) to come back to it, or set `show_start_screen = true` to see it
-on every launch.
-
-## Making it portable
-
-By default saves, options and caches live in your platform user folder
-(`Documents/nocturnerecomp` on Windows). To keep them next to the executable
-instead, create an empty `portable.txt` beside it.
-
-The root cvars in `nocturnerecomp.toml` (or `--name=value` on the command
-line) override each location. Any root left empty falls back to its default.
-
-```toml
-game_data_root   = "assets"    # one folder per installed version (default: assets)
-user_data_root   = "user"      # saves and profiles (default: Documents/nocturnerecomp)
-cache_root       = "cache"     # shader cache (default: <user_data_root>/cache)
-mods_data_root   = "mods"      # mod folders (default: mods)
-mods_dump_root   = "dumps"     # dumped textures and shaders (default: dumps)
-update_data_root = "update"    # extracted title update files (default: update)
+```sh
+git clone --recursive -b switch https://github.com/SazukinPavel/NocturneRecomp-NX.git sotn-nx
+cd sotn-nx
+python3 scripts/extract_game.py /path/to/your/XBLA/package   # fills assets/
+scripts/build-switch.sh                                       # makes out/switch/sotn-nx.nro
 ```
 
-## Troubleshooting
+The script does everything else: the Docker build image (devkitPro, libnx, deko3d, clang),
+the SDK with the Switch layer ([rexglue-sdk-nx](https://github.com/SazukinPavel/rexglue-sdk-nx)),
+the recompilation of the game and the Switch build. The first run takes about an hour, later
+ones only redo what changed.
 
-### Android: the game crashes or will not start
+## Install and play
 
-Many Adreno phones ship a Vulkan driver too old for the renderer, and Android
-offers no way to update it. The game can load a custom driver instead, such as
-Mesa's Turnip drivers, packaged as the same `.zip` files other Android
-emulators use.
+1. Copy `out/switch/sotn-nx.nro` and the `assets/` folder to `sdmc:/switch/sotn-nx/` on the
+   SD card.
+2. Hold **R** while starting any installed game: this opens the homebrew menu with the full
+   memory a game gets. (The album applet does not give enough memory for this game.)
+3. Start **Castlevania SotN** from the list.
 
-1. Download a Turnip driver package to the phone.
-2. In game, press back and choose **GPU driver...**.
-3. Tap **Install...**, pick the `.zip`, then **OK**.
-4. Let the game close, then start it again.
+| Shortcut | What |
+|---|---|
+| L + R + Up | FPS and frame time overlay |
+| L + R + Right | settings menu |
+| L + R + Left | achievements |
 
-If the game never gets far enough to open the menu, start it again after the
-crash: when the previous start did not finish, the same dialog appears before
-the renderer loads, so you can install a driver or switch back to the system
-one. See [docs/custom-gpu-drivers.md](docs/custom-gpu-drivers.md) for details.
+## More
 
-## Building from scratch
-
-### 0. Install dependencies
-
-#### Linux (Arch/CachyOS)
-```bash
-paru -S clang20 cmake ninja vulkan-headers
-```
-
-#### Windows
-```powershell
-scoop install llvm cmake ninja
-```
-
-### 1. Clone
-
-```bash
-git clone --recursive https://github.com/birabittoh/NocturneRecomp
-cd NocturneRecomp
-```
-
-If you already cloned without `--recursive`, fetch the submodules with:
-
-```bash
-git submodule update --init --recursive
-```
-
-### 2. Download the ReXGlue SDK
-
-```bash
-python scripts/download-sdk.py --pinned
-```
-
-### 3. Provide your game
-
-Place your legally dumped World XBLA package (the `LIVE`/STFS file) into `game/`, then extract it:
-
-```bash
-python scripts/extract_game.py
-```
-
-This writes the same layout the start screen does: a World package goes into
-`assets/xbla-world/`, a JP one into `assets/xbla-jp/` (run it once per
-package to install both). World's also makes `assets/default.xex` a copy of
-its executable, which codegen and the build read (the guest shaders come from
-`assets/xbla-world/MEDIA`), so building needs World even though the game plays
-with JP alone. Pass a package path to pick one when `game/` holds several, and
-`--force` to replace an existing version folder.
-
-An older flat `assets/` tree still works: the game moves it into
-`assets/xbla-world/` the first time it runs.
-
-### 4. Build
-
-```bash
-python scripts/build.py
-```
-
-Without `--release` the script builds RelWithDebInfo. `--package` builds the
-release archive for the host platform; macOS `.dmg` files come from
-`scripts/package-mac.py` and the Android APK from the Gradle project in
-`android/` (see `.github/workflows/_build.yml` for the exact steps).
+- [docs/switch.md](docs/switch.md): how the port works, what differs from the desktop build,
+  diagnostics and logs, known problems.
+- [docs/README-upstream.md](docs/README-upstream.md): the original NocturneRecomp README
+  (Windows, Linux, macOS, Android). For the desktop game use
+  [the original project](https://github.com/birabittoh/NocturneRecomp).
 
 ## Credits
 
-- [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk)
-- [MottZilla's Randomizer](https://github.com/MottZilla/SOTN_XB_RANDO/)
-- [SOTN Decomp](https://github.com/xeeynamo/sotn-decomp)
+- [birabittoh/NocturneRecomp](https://github.com/birabittoh/NocturneRecomp) and the
+  [ReXGlue SDK](https://github.com/birabittoh/rexglue-sdk): the recompilation and the game's
+  host runtime this port is built on.
+- [nx-mod/rexglue-sdk-nx](https://github.com/nx-mod/rexglue-sdk-nx): the SDK's Switch layer
+  (memory, threads, audio, input, window).
+- [ChanseyIsTheBest/pacman-nx](https://github.com/ChanseyIsTheBest/pacman-nx): the Plume
+  deko3d back end and uam integration.
+- [MottZilla's randomizer](https://github.com/MottZilla/SOTN_XB_RANDO/),
+  [SOTN Decomp](https://github.com/xeeynamo/sotn-decomp),
+  [uam](https://github.com/devkitPro/uam), deko3d, devkitPro and libnx.
 
 ## License
 
-The host-side source in `src/`, build scripts, and CI config are available
-under the MIT License.
+The host-side source in `src/`, the build scripts and the Switch additions are under the MIT
+License (see `LICENSE`). Third-party parts in `ext/` keep their own licenses. The game itself
+belongs to Konami.
